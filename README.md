@@ -69,9 +69,16 @@ Run the automated tests separately:
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Evaluation run: **2026-12-06**, using the local Ollama model. The model achieved **16.07% field-level accuracy overall** (12/120 on regular layouts and 15/48 on messy layouts). Every one of the 42 documents had at least one incorrect extracted field, and the 85% confidence policy routed **42/42** of them to review; it missed **0** incorrect documents. No document was fully correct in this run, so an unnecessary-review rate cannot be measured from this result.
+The report records the provider and model name, field-level accuracy for regular and messy layouts, ten inspectable incorrect samples, review-routing counts, and average confidence for correct versus incorrect documents. Amounts, dates, and names are normalized before comparison so formatting-only differences do not count as extraction errors.
 
-This is a small synthetic test set, not a claim about real-world invoice accuracy. It demonstrates why the reviewer workflow is required: the local model can produce incomplete or inaccurate fields, while the confidence rule can prevent those results from being auto-accepted.
+The December 6 baseline is superseded by this normalized, per-case report and should not be used as a headline metric. This is a small synthetic test set, not a claim about real-world invoice accuracy.
+
+To compare an installed local model, set its name before running the same evaluation. The report keeps the model name with the results.
+
+```powershell
+$env:OLLAMA_MODEL = "your-installed-model-name"
+.\.venv\Scripts\python.exe scripts\evaluate_extraction.py --require-ollama --output docs\extraction_evaluation_comparison.json
+```
 
 ## Development
 

@@ -1,4 +1,6 @@
 {
+  "status": "superseded_strict_string_comparison_baseline",
+  "note": "This baseline did not normalize formatting differences or retain per-case outputs. Re-run scripts/evaluate_extraction.py for the current normalized report.",
   "evaluated_at": "2026-12-06",
   "provider": "ollama",
   "document_count": 42,

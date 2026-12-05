@@ -1,8 +1,12 @@
 """Evaluate local Ollama extraction and confidence-based review routing."""
 import argparse
 import json
+import os
+import re
 import sys
 from datetime import date
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -55,10 +59,25 @@ MESSY_CASES = [
 ]
 
 
-def normalize(value):
+def normalize(field, value):
     if value is None:
         return None
-    return str(value).replace(",", "").strip().lower()
+
+    text = str(value).strip()
+    if field == "amount":
+        try:
+            return str(Decimal(re.sub(r"[^0-9.-]", "", text)).quantize(Decimal("0.01")))
+        except (InvalidOperation, ValueError):
+            return re.sub(r"\s+", "", text).lower()
+    if field == "document_date":
+        for pattern in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d"):
+            try:
+                return datetime.strptime(text, pattern).date().isoformat()
+            except ValueError:
+                continue
+    if field == "subject_name":
+        return re.sub(r"[^a-z0-9]", "", text.lower())
+    return re.sub(r"\s+", "", text).upper()
 
 
 def evaluate_case(case, require_ollama):
@@ -66,14 +85,24 @@ def evaluate_case(case, require_ollama):
     if require_ollama and not ai_used:
         raise RuntimeError("Ollama was unavailable; no fallback score was recorded.")
 
-    correct_fields = sum(
-        normalize(extracted.get(field)) == normalize(case["expected"][field])
+    field_matches = {
+        field: normalize(field, extracted.get(field)) == normalize(field, case["expected"][field])
         for field in FIELDS
-    )
+    }
+    correct_fields = sum(field_matches.values())
     extraction_is_correct = correct_fields == len(FIELDS)
     confidence = calculate_confidence(extracted, ai_used, case["text"])
     sent_to_review = confidence < REVIEW_THRESHOLD
-    return correct_fields, extraction_is_correct, sent_to_review, ai_used
+    return {
+        "correct_fields": correct_fields,
+        "is_correct": extraction_is_correct,
+        "sent_to_review": sent_to_review,
+        "ai_used": ai_used,
+        "confidence": confidence,
+        "field_matches": field_matches,
+        "expected": case["expected"],
+        "extracted": {field: extracted.get(field) for field in FIELDS},
+    }
 
 
 def main():
@@ -89,17 +118,26 @@ def main():
     totals = {"standard": {"documents": 0, "correct_fields": 0}, "messy": {"documents": 0, "correct_fields": 0}}
     routing = {"wrong_sent_to_review": 0, "wrong_not_sent_to_review": 0, "correct_sent_to_review": 0, "correct_not_sent_to_review": 0}
     all_ai_used = True
+    wrong_case_samples = []
+    correct_confidences = []
+    wrong_confidences = []
 
     for case in cases:
-        correct_fields, is_correct, sent_to_review, ai_used = evaluate_case(case, arguments.require_ollama)
+        result = evaluate_case(case, arguments.require_ollama)
         totals[case["group"]]["documents"] += 1
-        totals[case["group"]]["correct_fields"] += correct_fields
-        all_ai_used = all_ai_used and ai_used
-        if is_correct and sent_to_review:
+        totals[case["group"]]["correct_fields"] += result["correct_fields"]
+        all_ai_used = all_ai_used and result["ai_used"]
+        if result["is_correct"]:
+            correct_confidences.append(result["confidence"])
+        else:
+            wrong_confidences.append(result["confidence"])
+            if len(wrong_case_samples) < 10:
+                wrong_case_samples.append({"name": case["name"], "group": case["group"], **result})
+        if result["is_correct"] and result["sent_to_review"]:
             routing["correct_sent_to_review"] += 1
-        elif is_correct:
+        elif result["is_correct"]:
             routing["correct_not_sent_to_review"] += 1
-        elif sent_to_review:
+        elif result["sent_to_review"]:
             routing["wrong_sent_to_review"] += 1
         else:
             routing["wrong_not_sent_to_review"] += 1
@@ -110,10 +148,16 @@ def main():
     results = {
         "evaluated_at": date.today().isoformat(),
         "provider": "ollama" if all_ai_used else "fallback",
+        "model": os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b") if all_ai_used else None,
         "document_count": len(cases),
         "standard_layouts": totals["standard"],
         "messy_layouts": totals["messy"],
         "review_routing": routing,
+        "confidence_summary": {
+            "correct_document_average": round(sum(correct_confidences) / len(correct_confidences), 4) if correct_confidences else None,
+            "incorrect_document_average": round(sum(wrong_confidences) / len(wrong_confidences), 4) if wrong_confidences else None,
+        },
+        "wrong_case_samples": wrong_case_samples,
     }
     output = Path(arguments.output)
     output.parent.mkdir(parents=True, exist_ok=True)
