@@ -55,14 +55,21 @@ Ollama is optional for extraction: if it is unavailable, DocSure uses its local 
 
 ## Extraction evaluation
 
-Evaluation run: **2026-12-06**. `scripts/evaluate_extraction.py` uses 30 synthetic invoice documents and measures four expected fields per document.
+`scripts/evaluate_extraction.py` evaluates local Ollama extraction on 42 synthetic invoices: 30 regular layouts and 12 messy, held-out layouts with reordered labels, alternate wording, omitted fields, or a `pending verification` warning. It measures four invoice fields and reports whether incorrect extractions are sent to human review below the 85% threshold.
+
+Run the Ollama evaluation with the local Ollama service running:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/evaluate_extraction.py
+.\.venv\Scripts\python.exe scripts/evaluate_extraction.py --require-ollama
+```
+
+Run the automated tests separately:
+
+```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Result: **120/120 expected fields matched (100.00%)** for the intentionally structured rules-based synthetic fixture set. This result does not claim accuracy on real invoices or free-form model output.
+The committed report is written to `docs/extraction_evaluation_results.json`. Results are not stated here until the varied-layout Ollama evaluation has run. This is a small synthetic test set, not a claim about real-world invoice accuracy.
 
 ## Development
 
@@ -75,7 +82,8 @@ Result: **120/120 expected fields matched (100.00%)** for the intentionally stru
 ## Notes and limits
 
 - This demo supports invoices only, using text PDF/TXT input.
-- The role selector is a demo workflow control; it is not a sign-in system.
+- The analyst, reviewer, and admin selector represents demo roles; it is not a sign-in system or RBAC implementation.
+- Tenant scoping is covered by a pytest test for documents and audit events.
 - SQLite, the Compose configuration, and the Helm files are local/demo scaffolding.
 - The Compose storage and configuration must be hardened before a real deployment.
 

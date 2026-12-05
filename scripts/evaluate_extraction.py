@@ -1,35 +1,124 @@
-"""Evaluate field extraction on 30 synthetic invoice texts."""
-import re
+"""Evaluate local Ollama extraction and confidence-based review routing."""
+import argparse
+import json
+import sys
 from datetime import date
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from app.api import REVIEW_THRESHOLD, calculate_confidence, call_local_ai
+
+FIELDS = ("document_number", "subject_name", "document_date", "amount")
 
 
-def extract(text):
-    def match(pattern):
-        found = re.search(pattern, text, re.IGNORECASE)
-        return found.group(1).strip() if found else None
-    return {
-        "document_number": match(r"(?:invoice|document)\s*(?:number|no\.?|id)?\s*[:#-]\s*([A-Z0-9-]+)"),
-        "subject_name": match(r"(?:customer|name)\s*[:#-]\s*([A-Za-z .'-]+)"),
-        "document_date": match(r"(?:date|issued)\s*[:#-]\s*(\d{4}-\d{2}-\d{2})"),
-        "amount": match(r"(?:total|amount|balance)\s*[:#-]?\s*(\$?\s?\d+(?:\.\d{2})?)"),
-    }
+def standard_cases():
+    """30 regular layouts retained only as a baseline, not a headline score."""
+    cases = []
+    for index in range(1, 31):
+        invoice_date = f"2026-11-{(index % 28) + 1:02d}"
+        expected = {
+            "document_number": f"INV-{index:03}",
+            "subject_name": "Sample Customer",
+            "document_date": invoice_date,
+            "amount": f"${index * 10}.00",
+        }
+        cases.append({
+            "name": f"standard_{index:02d}",
+            "group": "standard",
+            "text": (
+                f"Invoice Number: {expected['document_number']}\n"
+                f"Customer: {expected['subject_name']}\n"
+                f"Date: {invoice_date}\nTotal: {expected['amount']}"
+            ),
+            "expected": expected,
+        })
+    return cases
 
 
-def cases():
-    return [{
-        "text": f"Invoice Number: INV-{index:03}\nCustomer: Sample Customer\nDate: 2026-11-{(index % 28) + 1:02}\nTotal: ${index * 10}.00",
-        "expected": {"document_number": f"INV-{index:03}", "subject_name": "Sample Customer", "document_date": f"2026-11-{(index % 28) + 1:02}", "amount": f"${index * 10}.00"},
-    } for index in range(1, 31)]
+# Different labels, order, formatting, omissions, and source warnings.
+# These are separate from the original regular-layout fixtures.
+MESSY_CASES = [
+    ("messy_01", "Invoice INV-A101\nBill To: Asha Retail\nIssued: 2026-10-01\nBalance Due $315.50", {"document_number": "INV-A101", "subject_name": "Asha Retail", "document_date": "2026-10-01", "amount": "$315.50"}),
+    ("messy_02", "Customer name - BluePeak Stores\nTotal payable: $88.00\nDocument ID: DOC-B202\nDate: 2026-10-02", {"document_number": "DOC-B202", "subject_name": "BluePeak Stores", "document_date": "2026-10-02", "amount": "$88.00"}),
+    ("messy_03", "TAX INVOICE\nNo. INV-C303\nIssued date: 2026-10-03\nMember: CityMart\nAmount: $1,250.00", {"document_number": "INV-C303", "subject_name": "CityMart", "document_date": "2026-10-03", "amount": "$1250.00"}),
+    ("messy_04", "Invoice reference: INV-D404\nName: Delta Traders\n2026-10-04\nAmount due: $72.00", {"document_number": "INV-D404", "subject_name": "Delta Traders", "document_date": "2026-10-04", "amount": "$72.00"}),
+    ("messy_05", "Invoice ID: INV-E505\nCustomer: Echo Supplies\nIssued: 05/10/2026\nGrand total: $420.00", {"document_number": "INV-E505", "subject_name": "Echo Supplies", "document_date": "2026-10-05", "amount": "$420.00"}),
+    ("messy_06", "Invoice: INV-F606\nBuyer: Foxtrot Foods\nDate of issue: 2026-10-06\nNet payable: $99.00", {"document_number": "INV-F606", "subject_name": "Foxtrot Foods", "document_date": "2026-10-06", "amount": "$99.00"}),
+    ("messy_07", "Invoice Number: INV-G707\nCustomer: Greenline\nTotal: $210.00\nDocument date: pending verification", {"document_number": "INV-G707", "subject_name": "Greenline", "document_date": None, "amount": "$210.00"}),
+    ("messy_08", "Invoice number: INV-H808\nCustomer: Harbor Market\nDate: 2026-10-08\nAmount pending verification", {"document_number": "INV-H808", "subject_name": "Harbor Market", "document_date": "2026-10-08", "amount": None}),
+    ("messy_09", "Invoice no: INV-I909\nCustomer: Indigo Ltd\nDate: 2026-10-09\nTotal: $45.00\nCustomer address pending verification", {"document_number": "INV-I909", "subject_name": "Indigo Ltd", "document_date": "2026-10-09", "amount": "$45.00"}),
+    ("messy_10", "INVOICE / INV-J010\nRecipient: Juniper Co\nIssued on 2026-10-10\nDue: $180.00", {"document_number": "INV-J010", "subject_name": "Juniper Co", "document_date": "2026-10-10", "amount": "$180.00"}),
+    ("messy_11", "Invoice No. INV-K111\nCustomer: Kaveri Textiles\nDate: 2026-10-11\nBalance: $0.00", {"document_number": "INV-K111", "subject_name": "Kaveri Textiles", "document_date": "2026-10-11", "amount": "$0.00"}),
+    ("messy_12", "Reference INV-L212 | Client: Lotus Pharma | Issued: 2026-10-12 | Total invoice value: $650.00", {"document_number": "INV-L212", "subject_name": "Lotus Pharma", "document_date": "2026-10-12", "amount": "$650.00"}),
+]
+
+
+def normalize(value):
+    if value is None:
+        return None
+    return str(value).replace(",", "").strip().lower()
+
+
+def evaluate_case(case, require_ollama):
+    extracted, ai_used = call_local_ai(case["text"])
+    if require_ollama and not ai_used:
+        raise RuntimeError("Ollama was unavailable; no fallback score was recorded.")
+
+    correct_fields = sum(
+        normalize(extracted.get(field)) == normalize(case["expected"][field])
+        for field in FIELDS
+    )
+    extraction_is_correct = correct_fields == len(FIELDS)
+    confidence = calculate_confidence(extracted, ai_used, case["text"])
+    sent_to_review = confidence < REVIEW_THRESHOLD
+    return correct_fields, extraction_is_correct, sent_to_review, ai_used
 
 
 def main():
-    total = correct = 0
-    for case in cases():
-        actual = extract(case["text"])
-        for field, expected in case["expected"].items():
-            total += 1
-            correct += actual[field] == expected
-    print(f"evaluated_at={date.today().isoformat()} documents=30 fields={total} field_accuracy={correct / total:.2%}")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--require-ollama", action="store_true")
+    parser.add_argument("--output", default="docs/extraction_evaluation_results.json")
+    arguments = parser.parse_args()
+
+    cases = standard_cases() + [
+        {"name": name, "group": "messy", "text": text, "expected": expected}
+        for name, text, expected in MESSY_CASES
+    ]
+    totals = {"standard": {"documents": 0, "correct_fields": 0}, "messy": {"documents": 0, "correct_fields": 0}}
+    routing = {"wrong_sent_to_review": 0, "wrong_not_sent_to_review": 0, "correct_sent_to_review": 0, "correct_not_sent_to_review": 0}
+    all_ai_used = True
+
+    for case in cases:
+        correct_fields, is_correct, sent_to_review, ai_used = evaluate_case(case, arguments.require_ollama)
+        totals[case["group"]]["documents"] += 1
+        totals[case["group"]]["correct_fields"] += correct_fields
+        all_ai_used = all_ai_used and ai_used
+        if is_correct and sent_to_review:
+            routing["correct_sent_to_review"] += 1
+        elif is_correct:
+            routing["correct_not_sent_to_review"] += 1
+        elif sent_to_review:
+            routing["wrong_sent_to_review"] += 1
+        else:
+            routing["wrong_not_sent_to_review"] += 1
+
+    for group in totals.values():
+        group["field_accuracy"] = round(group["correct_fields"] / (group["documents"] * len(FIELDS)), 4)
+
+    results = {
+        "evaluated_at": date.today().isoformat(),
+        "provider": "ollama" if all_ai_used else "fallback",
+        "document_count": len(cases),
+        "standard_layouts": totals["standard"],
+        "messy_layouts": totals["messy"],
+        "review_routing": routing,
+    }
+    output = Path(arguments.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    print(json.dumps(results, indent=2))
 
 
 if __name__ == "__main__":
