@@ -1,0 +1,21 @@
+{
+  "evaluated_at": "2026-12-06",
+  "provider": "ollama",
+  "document_count": 42,
+  "standard_layouts": {
+    "documents": 30,
+    "correct_fields": 12,
+    "field_accuracy": 0.1
+  },
+  "messy_layouts": {
+    "documents": 12,
+    "correct_fields": 15,
+    "field_accuracy": 0.3125
+  },
+  "review_routing": {
+    "wrong_sent_to_review": 42,
+    "wrong_not_sent_to_review": 0,
+    "correct_sent_to_review": 0,
+    "correct_not_sent_to_review": 0
+  }
+}

@@ -69,7 +69,9 @@ Run the automated tests separately:
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-The committed report is written to `docs/extraction_evaluation_results.json`. Results are not stated here until the varied-layout Ollama evaluation has run. This is a small synthetic test set, not a claim about real-world invoice accuracy.
+Evaluation run: **2026-12-06**, using the local Ollama model. The model achieved **16.07% field-level accuracy overall** (12/120 on regular layouts and 15/48 on messy layouts). Every one of the 42 documents had at least one incorrect extracted field, and the 85% confidence policy routed **42/42** of them to review; it missed **0** incorrect documents. No document was fully correct in this run, so an unnecessary-review rate cannot be measured from this result.
+
+This is a small synthetic test set, not a claim about real-world invoice accuracy. It demonstrates why the reviewer workflow is required: the local model can produce incomplete or inaccurate fields, while the confidence rule can prevent those results from being auto-accepted.
 
 ## Development
 
