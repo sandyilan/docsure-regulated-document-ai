@@ -1,120 +1,86 @@
-# DocSure: Regulated Document Intelligence Platform
+# DocSure: invoice review with local AI
 
-DocSure is a local portfolio demo for processing regulated documents safely. It accepts synthetic text PDFs or TXT files, extracts structured fields with a local model, calculates confidence, routes uncertain results to a reviewer, scopes records by tenant, and writes audit events for each important operation.
+DocSure is a local demo for reviewing invoices supplied as text PDFs or TXT files. It extracts key invoice fields, applies an 85% confidence threshold, routes uncertain documents to a reviewer, scopes records by tenant, and records audit events.
 
-> All data, users, tenants, documents, and policies in this repository are synthetic. DocSure is a local demo, not a production deployment or a real compliance system.
+> All users, tenants, invoices, and extracted fields are synthetic.
 
-## Customer problem
+## Demo
 
-Teams in regulated industries must extract fields from incoming documents while preserving traceability and review controls. Fully automatic extraction is risky because a missing or inaccurate field can affect a downstream decision. Teams need a workflow that highlights uncertain results, separates tenants, and records reviewer decisions.
+![DocSure human-review queue](docs/demo/docsure-review-queue.png)
 
-## What DocSure demonstrates
+Add a real demo-video URL here after recording. A link is not invented when no recording exists.
 
-- Document upload and text-PDF extraction.
-- Local AI structured extraction with Ollama and Qwen 2.5.
-- Confidence scoring and a mandatory review threshold.
-- Reviewer correction and approval workflow.
-- Multi-tenant scoping by `tenant_id`.
-- Role-based workflow boundaries: analyst, reviewer, and admin.
-- Audit events for uploads, extraction, and reviewer actions.
-- Docker Compose and Kubernetes deployment scaffolding.
-- Security and operations documentation.
+## What it demonstrates
 
-## Architecture
+- Text PDF and TXT invoice intake.
+- Local Ollama extraction with a predictable rules fallback.
+- An 85% confidence threshold and reviewer workflow.
+- Tenant scoping through `tenant_id`.
+- Demo analyst, reviewer, and admin roles.
+- Audit events for uploads, extraction, and reviews.
+- Docker Compose, a Helm scaffold, an operations runbook, and security notes.
 
-```mermaid
-flowchart LR
-  User[Analyst or reviewer] --> UI[Streamlit dashboard]
-  UI --> API[FastAPI API]
-  API --> DB[(SQLite demo database)]
-  API --> Extract[Extraction and confidence rules]
-  Extract --> LLM[Local Ollama model]
-  Extract --> Queue[Human review queue]
-  API --> Audit[Audit events]
+## Stack
+
+FastAPI, Streamlit, SQLite, PyMuPDF, Ollama, Docker Compose, Helm scaffold, and pytest.
+
+## Project layout
+
+```
+app/          API, SQLite storage, and dashboard
+scripts/      extraction evaluation tool
+sample_data/  invoice examples
+tests/        pytest tests
+docs/         runbook, security notes, and demo media
+deploy/       Helm scaffold
 ```
 
-## Technology stack
-
-| Layer | Tools |
-| --- | --- |
-| Dashboard | Streamlit |
-| API | FastAPI and Pydantic |
-| Database | SQLite for the local demo |
-| PDF text extraction | PyMuPDF |
-| Local AI | Ollama with Qwen 2.5 |
-| Local containers | Docker Compose |
-| Kubernetes scaffold | Helm chart in `deploy/helm/docsure` |
-
-## Demo users
-
-| User | Tenant | Role | Allowed workflow |
-| --- | --- | --- | --- |
-| Asha Analyst | `northstar-health` | analyst | Upload and view only the tenant's documents. |
-| Ravi Reviewer | `northstar-health` | reviewer | Review low-confidence documents and read tenant audit events. |
-| Mina Compliance Admin | `northstar-health` | admin | Review documents and read tenant audit events. |
-| Leo Analyst | `harbor-clinic` | analyst | Demonstrates a second tenant with separate documents. |
-
-The identity selector is a **demo substitute for SSO**. A production platform would derive the identity, role, and tenant from a verified login token rather than allow a user selection.
-
-## Confidence and review policy
-
-DocSure assigns a confidence score after extraction. Documents below `85%` go to a reviewer queue. An explicit source warning such as “pending verification” always lowers confidence; an AI-generated value cannot bypass that rule.
-
-This is a simple but important design choice: confidence is a signal for review, not proof that a model is correct.
-
-## Run locally on Windows
-
-Prerequisites: Python 3.12 or compatible, VS Code, and Ollama with `qwen2.5:1.5b` installed.
-
-Install dependencies:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-Start the API:
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn api:app --reload --port 8002
-```
-
-In a second terminal, start the dashboard:
-
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run dashboard.py --server.port 8503
-```
-
-Open <http://localhost:8503>. API documentation is at <http://127.0.0.1:8002/docs>.
-
-## Demo flow
-
-1. Select **Asha Analyst**.
-2. Upload `sample_invoice.txt` to see a high-confidence extraction.
-3. Upload `sample_low_confidence_invoice.txt` to trigger review.
-4. Select **Ravi Reviewer**.
-5. Open the review queue, correct fields if needed, and save an approval decision.
-6. Open the audit log to show the trace of upload, extraction, and review.
-
-## Container demo
-
-The local container setup stores the SQLite database in a Docker volume and accesses Ollama through Docker Desktop's `host.docker.internal` address.
+## Start with Docker
 
 ```powershell
 docker compose up --build
 ```
 
-Open <http://localhost:8503>. Stop containers with `Ctrl+C`; use `docker compose down` to stop them while keeping the named database volume.
+Dashboard: <http://localhost:8503>
+API docs: <http://localhost:8002/docs>
 
-## Security and operations docs
+Ollama is optional for extraction: if it is unavailable, DocSure uses its local rules fallback and keeps the review threshold in force.
+
+## Demo workflow
+
+1. Select **Asha Analyst** and upload `sample_data/sample_invoice.txt`.
+2. Upload `sample_data/sample_low_confidence_invoice.txt` to send it to review.
+3. Select **Ravi Reviewer**, correct fields if needed, and save a decision.
+4. Inspect the audit log.
+
+## Extraction evaluation
+
+Evaluation run: **2026-12-06**. `scripts/evaluate_extraction.py` uses 30 synthetic invoice documents and measures four expected fields per document.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/evaluate_extraction.py
+.\.venv\Scripts\python.exe -m pytest
+```
+
+Result: **120/120 expected fields matched (100.00%)** for the intentionally structured rules-based synthetic fixture set. This result does not claim accuracy on real invoices or free-form model output.
+
+## Development
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.api:app --reload --port 8002
+.\.venv\Scripts\python.exe -m streamlit run app/dashboard.py --server.port 8503
+```
+
+## Notes and limits
+
+- This demo supports invoices only, using text PDF/TXT input.
+- The role selector is a demo workflow control; it is not a sign-in system.
+- SQLite, the Compose configuration, and the Helm files are local/demo scaffolding.
+- The Compose storage and configuration must be hardened before a real deployment.
+
+## Documentation
 
 - [Security notes](docs/SECURITY.md)
 - [Operations runbook](docs/RUNBOOK.md)
-- [Helm deployment scaffold](deploy/helm/docsure/README.md)
-
-## Current limits and future work
-
-- Scanned-image OCR is not yet implemented; this MVP reads text PDFs and TXT files.
-- The local AI model can produce inaccurate fields, so reviewer controls remain mandatory.
-- SQLite and the identity selector are local-demo choices. Production needs managed storage, SSO, RBAC enforcement, encryption, backups, and monitoring.
-- The Helm chart is a deployment scaffold. It is not a production-certified regulated-system deployment.
-- Future work: OCR, field-level provenance, PostgreSQL, immutable audit storage, secret management, automated evaluation, CI/CD, observability dashboards, and cloud infrastructure modules.
+- [Helm scaffold](deploy/helm/docsure/README.md)
