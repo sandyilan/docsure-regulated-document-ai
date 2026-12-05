@@ -16,7 +16,7 @@ DocSure is a local portfolio demo and uses synthetic data. It is not a certified
 
 ## Production requirements not implemented
 
-- SSO/OIDC identity verification and token validation.
+- Verified identity-provider integration and token validation.
 - Server-enforced RBAC and granular permissions.
 - Encryption at rest and in transit.
 - Secure secret manager, key rotation, and environment separation.

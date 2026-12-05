@@ -1,0 +1,1 @@
+"""DocSure application package."""

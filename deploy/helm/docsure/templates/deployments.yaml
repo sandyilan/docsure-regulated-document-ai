@@ -16,7 +16,7 @@ spec:
         - name: api
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8002"]
+          command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8002"]
           env:
             - name: DOCSURE_DB_PATH
               value: /data/docsure.db
@@ -60,7 +60,7 @@ spec:
         - name: dashboard
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["streamlit", "run", "dashboard.py", "--server.address", "0.0.0.0", "--server.port", "8503"]
+          command: ["streamlit", "run", "app/dashboard.py", "--server.address", "0.0.0.0", "--server.port", "8503"]
           env:
             - name: DOCSURE_API_URL
               value: "http://{{ .Release.Name }}-api:8002"

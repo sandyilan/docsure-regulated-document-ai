@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | Dashboard says API unavailable | API is not running | Start Uvicorn on port 8002. |
 | Extraction uses fallback | Ollama is unavailable | Start Ollama and confirm `qwen2.5:1.5b` appears in `ollama list`. |
-| PDF has no readable text | File is a scanned image | Use a text PDF for this MVP; OCR is planned future work. |
+| PDF has no readable text | File is image-only | Use a text PDF or TXT invoice for this demo. |
 | Review queue is empty | The document confidence is above threshold | Upload the low-confidence sample file, or inspect document status. |
 | Access denied | Wrong demo role | Choose Ravi Reviewer or Mina Compliance Admin for review/audit actions. |
 
